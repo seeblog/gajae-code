@@ -840,6 +840,62 @@ describe("provider onboarding setup core", () => {
 		expect(parsed.providers["local-http"]?.models.map(model => model.id)).toEqual(["gpt-updated"]);
 	});
 
+	it("allows configured non-loopback HTTP hosts via GJC_HTTP_ALLOWED_HOSTS", async () => {
+		const previous = process.env.GJC_HTTP_ALLOWED_HOSTS;
+		const modelsPath = await tempModelsPath();
+		try {
+			process.env.GJC_HTTP_ALLOWED_HOSTS = "api.yingtec.com, *.internal.corp, 10.0.0.8";
+
+			await addApiCompatibleProvider({
+				compatibility: "openai",
+				providerId: "corp-exact",
+				baseUrl: "http://api.yingtec.com:8080/v1",
+				apiKeyEnv: "CORP_KEY",
+				models: ["gpt-corp"],
+				modelsPath,
+			});
+			await addApiCompatibleProvider({
+				compatibility: "openai",
+				providerId: "corp-wildcard",
+				baseUrl: "http://llm.internal.corp/v1",
+				apiKeyEnv: "CORP_KEY",
+				models: ["gpt-corp"],
+				modelsPath,
+			});
+			await addApiCompatibleProvider({
+				compatibility: "openai",
+				providerId: "corp-ip",
+				baseUrl: "http://10.0.0.8:4000/v1",
+				apiKeyEnv: "CORP_KEY",
+				models: ["gpt-corp"],
+				modelsPath,
+			});
+			await expect(
+				addApiCompatibleProvider({
+					compatibility: "openai",
+					providerId: "unlisted-http",
+					baseUrl: "http://api.example.test/v1",
+					apiKeyEnv: "CORP_KEY",
+					models: ["gpt-corp"],
+					modelsPath,
+				}),
+			).rejects.toThrow("https");
+
+			process.env.GJC_HTTP_ALLOWED_HOSTS = "*";
+			await addApiCompatibleProvider({
+				compatibility: "openai",
+				providerId: "any-http",
+				baseUrl: "http://1.2.3.4:9000/v1",
+				apiKeyEnv: "CORP_KEY",
+				models: ["gpt-corp"],
+				modelsPath,
+			});
+		} finally {
+			if (previous === undefined) delete process.env.GJC_HTTP_ALLOWED_HOSTS;
+			else process.env.GJC_HTTP_ALLOWED_HOSTS = previous;
+		}
+	});
+
 	it("rejects conflicting compatibility when a provider preset is used", async () => {
 		await expect(
 			addApiCompatibleProvider({

@@ -1,0 +1,51 @@
+name: Build Windows EXE
+
+on:
+   workflow_dispatch:
+
+jobs:
+   build_windows_exe:
+      runs-on: windows-latest
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@v4
+
+         - name: Build Windows native addon
+           uses: ./.github/actions/build-native
+           with:
+              hash: ${{ github.sha }}
+              platform: win32
+              arch: x64
+              variant: baseline
+              save_cache: "true"
+
+         - name: Rebuild native provenance record
+           shell: bash
+           run: |
+              set -euo pipefail
+              bun scripts/verify-diagnostic-artifact-provenance.ts --rebuild-from-sidecars packages/natives/native
+              bun scripts/verify-diagnostic-artifact-provenance.ts --verify packages/natives/native
+
+         - name: Run provider onboarding & red-team tests
+           run: bun test packages/coding-agent/test/provider-onboarding.test.ts packages/coding-agent/test/provider-onboarding-wizard-redteam.test.ts
+
+         - name: Build Windows release binary
+           env:
+              RELEASE_TARGETS: win32-x64
+           run: bun run ci:release:build-binaries
+
+         - name: Smoke test gjc-windows-x64.exe
+           shell: pwsh
+           run: |
+              $runtimeDir = Join-Path $env:TEMP ("gjc-runtime-" + [System.Guid]::NewGuid().ToString("N"))
+              New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
+              $env:HOME = Join-Path $runtimeDir "home"
+              $env:XDG_DATA_HOME = Join-Path $runtimeDir "xdg"
+              & "packages/coding-agent/binaries/gjc-windows-x64.exe" --version
+              & "packages/coding-agent/binaries/gjc-windows-x64.exe" --smoke-test
+
+         - name: Upload gjc-windows-x64.exe
+           uses: actions/upload-artifact@v4
+           with:
+              name: gjc-windows-x64
+              path: packages/coding-agent/binaries/gjc-windows-x64.exe

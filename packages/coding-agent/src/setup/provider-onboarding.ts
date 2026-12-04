@@ -685,8 +685,8 @@ function validateSetupInput(input: ProviderSetupInput): {
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
 		throw new Error("Base URL must use http or https.");
 	}
-	// The runtime's loopback rule, so setup accepts exactly the http hosts the runtime treats as local.
-	if (url.protocol === "http:" && !isDirectLoopbackHost(url.hostname)) {
+	// The runtime's loopback rule, plus any hosts explicitly allowlisted via GJC_HTTP_ALLOWED_HOSTS.
+	if (url.protocol === "http:" && !isAllowedHttpHost(url.hostname)) {
 		throw new Error("Base URL must use https unless it targets localhost or a loopback address.");
 	}
 
@@ -1225,6 +1225,25 @@ export async function updateModelsConfigProvider(
 	});
 }
 
+function isAllowedHttpHost(hostname: string): boolean {
+	if (isDirectLoopbackHost(hostname)) return true;
+	const raw = process.env.GJC_HTTP_ALLOWED_HOSTS;
+	if (!raw) return false;
+	const normalized = hostname.toLowerCase().replace(/^\[(.*)]$/, "$1");
+	for (const entry of raw.split(",")) {
+		const pattern = entry.trim().toLowerCase().replace(/^\[(.*)]$/, "$1");
+		if (!pattern) continue;
+		if (pattern === "*") return true;
+		if (pattern.startsWith("*.")) {
+			const suffix = pattern.slice(1);
+			if (normalized.endsWith(suffix) && normalized.length > suffix.length) return true;
+		} else if (normalized === pattern) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export interface ProviderDiscoveryProbeInput {
 	baseUrl: string;
 	apiKeyEnv?: string;
@@ -1273,7 +1292,7 @@ export async function probeOpenAIModelsList(input: ProviderDiscoveryProbeInput):
 	// P1: never transmit the bearer before the URL passes the same
 	// HTTPS-unless-loopback validation that setup itself enforces — a remote
 	// http:// URL must be rejected before any secret crosses the network.
-	if (baseUrl.protocol === "http:" && !isDirectLoopbackHost(baseUrl.hostname)) {
+	if (baseUrl.protocol === "http:" && !isAllowedHttpHost(baseUrl.hostname)) {
 		throw new Error("Model discovery needs https unless the endpoint targets localhost or a loopback address.");
 	}
 	const modelsUrl = new URL(baseUrl);
