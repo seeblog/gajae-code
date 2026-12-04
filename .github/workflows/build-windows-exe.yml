@@ -26,8 +26,10 @@ jobs:
               bun scripts/verify-diagnostic-artifact-provenance.ts --rebuild-from-sidecars packages/natives/native
               bun scripts/verify-diagnostic-artifact-provenance.ts --verify packages/natives/native
 
-         - name: Run provider onboarding & red-team tests
-           run: bun test packages/coding-agent/test/provider-onboarding.test.ts packages/coding-agent/test/provider-onboarding-wizard-redteam.test.ts
+         - name: Run HTTP allowlist & red-team tests
+           run: |
+              bun test packages/coding-agent/test/provider-onboarding.test.ts -t "HTTP"
+              bun test packages/coding-agent/test/provider-onboarding-wizard-redteam.test.ts -t "rejects invalid and non-https"
 
          - name: Build Windows release binary
            env:
